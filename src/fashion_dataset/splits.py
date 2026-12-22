@@ -45,7 +45,7 @@ def assign_splits(
     for group in groups:
         class_totals.update(group.class_counts)
 
-    ordered = list(groups)
+    ordered = sorted(groups, key=lambda group: group.id)
     random.Random(seed).shuffle(ordered)  # noqa: S311 - reproducibility, not security
     ordered.sort(key=lambda group: group.size, reverse=True)
 
@@ -72,7 +72,7 @@ def _cost(group: Group, ratio: float, assigned: Counter[str], class_totals: Coun
         count
         * (2 * (assigned[label] - ratio * class_totals[label]) + count)
         / class_totals[label] ** 2
-        for label, count in group.class_counts.items()
+        for label, count in sorted(group.class_counts.items())
     )
 
 
