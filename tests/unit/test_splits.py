@@ -1,3 +1,4 @@
+import random
 from collections import Counter
 
 import polars as pl
@@ -28,6 +29,14 @@ def test_assignment_is_deterministic_and_seed_dependent() -> None:
     first = assign_splits(groups, seed=1)
     assert assign_splits(groups, seed=1) == first
     assert assign_splits(groups, seed=2) != first
+
+
+@given(st.randoms(use_true_random=False))
+def test_assignment_does_not_depend_on_group_order(rng: random.Random) -> None:
+    groups = _groups([1, 3, 2, 5, 1, 1, 4, 2, 2, 7] * 20, ["a", "b", "c", "d"])
+    shuffled = list(groups)
+    rng.shuffle(shuffled)
+    assert assign_splits(shuffled, seed=3) == assign_splits(groups, seed=3)
 
 
 def test_every_group_gets_exactly_one_split() -> None:
@@ -95,3 +104,11 @@ def test_products_sharing_a_hash_always_share_a_split() -> None:
     assert per_group["n"].max() == 1
     assert set(table["split"].unique()) == {"train", "validation", "test"}
     assert table["group_id"].to_list()[:6] == [0, 0, 0, 3, 3, 3]
+
+
+def test_split_table_does_not_depend_on_row_order() -> None:
+    kept = _kept(600)
+    expected = build_split_table(kept, seed=5)
+    for shuffle_seed in range(4):
+        shuffled = kept.sample(fraction=1.0, shuffle=True, seed=shuffle_seed)
+        assert build_split_table(shuffled, seed=5).equals(expected)

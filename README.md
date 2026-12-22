@@ -7,8 +7,8 @@ It is a typed Python 3.14 package with a CLI (`fashion-ds`), an Airflow 3 DAG fo
 | | |
 | --- | --- |
 | **Input** | `styles.csv`, `images.csv`, 44,446 `styles/*.json`, 44,441 `images/*.jpg` already on disk (no download needed) |
-| **Output** | `data/processed/fashion-product-images-ml/v1.0.0/`: 43,655 products as zstd Parquet shards (465 MB), 8 label targets, text, prices, flags, metadata tables, manifest with sha256 |
-| **Splits** | 34,918 train / 4,368 validation / 4,369 test, stratified on article type, grouped by image hash so near-duplicates never leak across splits |
+| **Output** | `data/processed/fashion-product-images-ml/v1.0.0/`: 43,655 products as zstd Parquet shards (487 MB), 8 label targets, text, prices, flags, metadata tables, manifest with sha256 |
+| **Splits** | 34,918 train / 4,369 validation / 4,368 test, stratified on article type, grouped by image hash so near-duplicates never leak across splits |
 | **Full run** | parse 7 s, images 14 min 38 s (6 workers), curate 26 s, export 4 s |
 | **Checks** | ruff, Pyright strict (the engine behind Pylance), mypy strict, 135 tests at 98% coverage, CI on every PR |
 
