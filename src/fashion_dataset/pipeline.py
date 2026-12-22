@@ -137,6 +137,28 @@ class ImagesSummary:
     errors: int
 
 
+def prepare_image_batches(
+    settings: Settings, *, force: bool = False, limit: int | None = None
+) -> int:
+    """Plans the batches and clears stale output; returns the batch count. Each batch can then
+    be run on its own with ``run_image_batch``."""
+    batches = plan_batches(discover_images(settings.images_dir)[:limit], settings.image_batch_size)
+    if force:
+        shutil.rmtree(settings.image_batches_dir, ignore_errors=True)
+    settings.image_batches_dir.mkdir(parents=True, exist_ok=True)
+    remove_stale_batches(settings.image_batches_dir, len(batches))
+    return len(batches)
+
+
+def run_image_batch(
+    settings: Settings, manifest: RawManifest, index: int, *, limit: int | None = None
+) -> BatchSummary:
+    batches = plan_batches(discover_images(settings.images_dir)[:limit], settings.image_batch_size)
+    return process_batch(
+        batches[index], settings.image_config, settings.image_batches_dir, index, manifest.digest()
+    )
+
+
 def run_images(
     settings: Settings, manifest: RawManifest, *, force: bool = False, limit: int | None = None
 ) -> ImagesSummary:
@@ -145,10 +167,7 @@ def run_images(
     sources = discover_images(settings.images_dir)[:limit]
     batches = plan_batches(sources, settings.image_batch_size)
     out_dir = settings.image_batches_dir
-    if force:
-        shutil.rmtree(out_dir, ignore_errors=True)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    remove_stale_batches(out_dir, len(batches))
+    prepare_image_batches(settings, force=force, limit=limit)
 
     config = settings.image_config
     digest = manifest.digest()

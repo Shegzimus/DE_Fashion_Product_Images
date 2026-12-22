@@ -1,0 +1,11 @@
+{
+  "include": ["dags", "../tests/airflow"],
+  "pythonVersion": "3.14",
+  "typeCheckingMode": "strict",
+  "venvPath": "..",
+  "venv": ".venv-airflow",
+  "extraPaths": ["..", "dags"],
+  "reportMissingTypeStubs": true,
+  "reportUnnecessaryTypeIgnoreComment": true,
+  "reportImplicitOverride": true
+}

@@ -18,7 +18,7 @@ from fashion_dataset.images import (
     remove_stale_batches,
 )
 from fashion_dataset.ingest import verify_raw
-from fashion_dataset.pipeline import run_images
+from fashion_dataset.pipeline import prepare_image_batches, run_image_batch, run_images
 from fashion_dataset.types import ProductId
 from tests.fixture_data import CORRUPT_IMAGE_ID, FixtureInfo
 
@@ -178,3 +178,28 @@ def test_parallel_workers_match_the_sequential_result(
         )
 
     assert digests(parallel) == digests(settings)
+
+
+def test_batches_can_be_prepared_and_run_one_at_a_time(
+    settings: Settings, raw_dataset: FixtureInfo
+) -> None:
+    manifest = verify_raw(settings)
+    count = prepare_image_batches(settings)
+    assert count == 3
+    summaries = [run_image_batch(settings, manifest, index) for index in range(count)]
+    assert sum(summary.processed for summary in summaries) == raw_dataset.image_count - 1
+    assert sum(summary.errors for summary in summaries) == 1
+    assert run_images(settings, manifest).skipped_batches == count
+
+
+def test_preparing_with_a_limit_removes_stale_batches_and_force_clears_all(
+    settings: Settings, raw_dataset: FixtureInfo
+) -> None:
+    assert raw_dataset
+    manifest = verify_raw(settings)
+    run_images(settings, manifest)
+    assert prepare_image_batches(settings, limit=10) == 1
+    assert not batch_path(settings.image_batches_dir, 1).exists()
+    assert batch_path(settings.image_batches_dir, 0).exists()
+    prepare_image_batches(settings, force=True)
+    assert not batch_path(settings.image_batches_dir, 0).exists()

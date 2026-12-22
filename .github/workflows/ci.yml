@@ -31,3 +31,22 @@ jobs:
           python-version: "3.14"
       - run: uv sync --locked
       - run: uv run pytest --cov
+
+  airflow:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.14"
+      - run: make airflow-env
+      - run: make typecheck-airflow
+      - run: make test-airflow
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -f airflow/Dockerfile -t fashion-ml-airflow:ci .
+      - run: docker run --rm --entrypoint python fashion-ml-airflow:ci -c "import airflow, fashion_dataset"
+      - run: docker run --rm --entrypoint fashion-ds fashion-ml-airflow:ci --help

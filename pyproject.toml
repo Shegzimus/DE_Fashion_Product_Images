@@ -59,6 +59,8 @@ ignore = [
 "src/fashion_dataset/adapters/**" = ["PLC0415"]
 "src/fashion_dataset/cli.py" = ["T201"]
 "examples/**" = ["INP001"]
+"airflow/dags/**" = ["INP001", "PLC0415", "TC003"]  # TaskFlow reads annotations at runtime
+"tests/airflow/**" = ["PLC0415"]
 
 [tool.ruff.lint.flake8-type-checking]
 runtime-evaluated-base-classes = ["pydantic.BaseModel", "pydantic_settings.BaseSettings"]
@@ -68,6 +70,7 @@ known-first-party = ["fashion_dataset"]
 
 [tool.pyright]
 include = ["src", "tests"]
+exclude = ["tests/airflow", "**/__pycache__"]
 pythonVersion = "3.14"
 typeCheckingMode = "strict"
 venvPath = "."
@@ -84,6 +87,7 @@ deprecateTypingAliases = true
 python_version = "3.14"
 strict = true
 files = ["src", "tests"]
+exclude = ["tests/airflow"]
 plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
