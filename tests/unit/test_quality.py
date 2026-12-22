@@ -230,6 +230,25 @@ def test_quarantine_reasons_and_details() -> None:
     assert curated.report.kept == 2
 
 
+def test_identical_images_with_conflicting_labels_are_all_quarantined() -> None:
+    products = [
+        _product(1, article_type="Shirts"),
+        _product(2, article_type="Watches"),
+        _product(3, article_type="Shirts"),
+        _product(4, article_type="Shirts"),
+    ]
+    stats = [_stats(1, sha="a"), _stats(2, sha="a"), _stats(3, sha="b"), _stats(4, sha="b")]
+    curated = _curate(products, stats=stats)
+    quarantine = {row["product_id"]: row for row in curated.quarantine.iter_rows(named=True)}
+    assert {i: row["reason"] for i, row in quarantine.items()} == {
+        1: "conflicting_duplicate",
+        2: "conflicting_duplicate",
+        4: "duplicate_image",
+    }
+    assert quarantine[2]["detail"] == "1"
+    assert curated.report.quarantined == {"conflicting_duplicate": 2, "duplicate_image": 1}
+
+
 def test_image_flags_are_carried_and_counted() -> None:
     stats = [_stats(1, low_resolution=True, upscaled=True), _stats(2, near_blank=True)]
     curated = _curate([_product(1), _product(2)], stats=stats)

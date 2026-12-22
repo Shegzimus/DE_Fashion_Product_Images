@@ -14,6 +14,7 @@ class QuarantineReason(StrEnum):
     NO_IMAGE = "no_image"
     UNREADABLE_IMAGE = "unreadable_image"
     DUPLICATE_IMAGE = "duplicate_image"
+    CONFLICTING_DUPLICATE = "conflicting_duplicate"
 
 
 class Gender(StrEnum):

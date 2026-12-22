@@ -271,7 +271,9 @@ def run_curate(settings: Settings, *, force: bool = False) -> CurateSummary:
             split.value: products.filter(pl.col("split") == split.value).height for split in Split
         },
         class_counts={target: _class_counts(products, target) for target in label_maps},
-        channel_stats=compute_channel_stats(sorted(batches.glob("batch-*.parquet")), train_ids),
+        channel_stats=compute_channel_stats(
+            sorted(batches.glob("batch-*.parquet")), train_ids, workers=settings.workers
+        ),
     )
 
     products.write_parquet(settings.curated_dir / "products.parquet", compression="zstd")

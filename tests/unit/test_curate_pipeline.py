@@ -36,14 +36,15 @@ def test_curate_quarantines_unusable_products_and_splits_the_rest(
     summary = run_curate(settings)
     assert not summary.skipped
     assert summary.products == len(raw_dataset.product_ids)
-    assert summary.quarantined == 4
-    assert summary.kept == summary.train + summary.validation + summary.test == 36
+    assert summary.quarantined == 5
+    assert summary.kept == summary.train + summary.validation + summary.test == 35
 
     quarantine = pl.read_parquet(settings.curated_dir / "quarantine.parquet")
     reasons = dict(zip(quarantine["product_id"], quarantine["reason"], strict=True))
     assert reasons == {
         CORRUPT_IMAGE_ID: "unreadable_image",
-        DUPLICATE_IMAGE_IDS[1]: "duplicate_image",
+        DUPLICATE_IMAGE_IDS[0]: "conflicting_duplicate",
+        DUPLICATE_IMAGE_IDS[1]: "conflicting_duplicate",
         MISSING_IMAGE_IDS[0]: "no_image",
         MISSING_IMAGE_IDS[1]: "no_image",
     }
@@ -51,7 +52,7 @@ def test_curate_quarantines_unusable_products_and_splits_the_rest(
     products = pl.read_parquet(settings.curated_dir / "products.parquet")
     kept = products.filter(pl.col("quarantine_reason").is_null())
     assert kept["split"].null_count() == 0
-    assert products.filter(pl.col("quarantine_reason").is_not_null())["split"].null_count() == 4
+    assert products.filter(pl.col("quarantine_reason").is_not_null())["split"].null_count() == 5
     assert {"article_type_idx", "attr_pattern", "discount_pct", "image_link"} <= set(
         products.columns
     )
@@ -67,11 +68,15 @@ def test_curate_writes_labels_statistics_and_the_quality_report(
     assert set(label_maps) >= {"gender", "article_type", "age_group"}
     assert label_maps["gender"]["classes"] == sorted(label_maps["gender"]["classes"])
     stats = DatasetStats.model_validate_json((settings.curated_dir / "stats.json").read_text())
-    assert sum(stats.split_sizes.values()) == 36
+    assert sum(stats.split_sizes.values()) == 35
     assert stats.channel_stats.images == stats.split_sizes["train"]
     assert all(0.0 <= value <= 1.0 for value in stats.channel_stats.mean)
     report = json.loads((settings.curated_dir / "quality_report.json").read_text())
-    assert report["quarantined"] == {"duplicate_image": 1, "no_image": 2, "unreadable_image": 1}
+    assert report["quarantined"] == {
+        "conflicting_duplicate": 2,
+        "no_image": 2,
+        "unreadable_image": 1,
+    }
     assert report["ids_only_in_csv"] == report["ids_only_in_json"] == 0
 
 
@@ -155,6 +160,6 @@ def test_cli_curate_reports_and_fails_cleanly(
     assert main([*argv, "images"]) == 0
     capsys.readouterr()
     assert main([*argv, "curate"]) == 0
-    assert "36 kept, 4 quarantined" in capsys.readouterr().out
+    assert "35 kept, 5 quarantined" in capsys.readouterr().out
     assert main([*argv, "curate"]) == 0
     assert "skipped (up to date)" in capsys.readouterr().out

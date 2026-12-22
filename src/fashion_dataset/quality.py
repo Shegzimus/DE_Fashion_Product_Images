@@ -192,32 +192,51 @@ def curate_products(
             pl.col("source_sha256").is_not_null().alias("_has_stats"),
         )
         .with_columns(
-            pl.when(pl.col("_has_stats"))
-            .then(pl.col("id").min().over("source_sha256"))
-            .alias("_first_id"),
+            pl.len().over("source_sha256").alias("_group_size"),
+            pl.col("id").min().over("source_sha256").alias("_first_id"),
+            pl.col("article_type").drop_nulls().n_unique().over("source_sha256").alias("_labels"),
         )
         .with_columns(
+            pl.when(pl.col("_has_stats") & (pl.col("_group_size") > 1))
+            .then(pl.col("_first_id"))
+            .alias("identical_image_group"),
             pl.when(pl.col("_has_stats") & (pl.col("_first_id") != pl.col("id")))
             .then(pl.col("_first_id"))
-            .alias("duplicate_of")
+            .alias("duplicate_of"),
+            (pl.col("_has_stats") & (pl.col("_group_size") > 1) & (pl.col("_labels") > 1)).alias(
+                "_conflicting"
+            ),
         )
         .with_columns(
             pl.when(pl.col("image_error").is_not_null())
             .then(pl.lit(QuarantineReason.UNREADABLE_IMAGE.value))
             .when(~pl.col("has_image"))
             .then(pl.lit(QuarantineReason.NO_IMAGE.value))
+            .when(pl.col("_conflicting"))
+            .then(pl.lit(QuarantineReason.CONFLICTING_DUPLICATE.value))
             .when(pl.col("duplicate_of").is_not_null())
             .then(pl.lit(QuarantineReason.DUPLICATE_IMAGE.value))
             .alias("quarantine_reason")
         )
-        .drop("_ok", "_bad", "_has_stats", "_first_id", *(f"{f}_csv" for f in OVERLAP_FIELDS))
+        .drop(
+            "_ok",
+            "_bad",
+            "_has_stats",
+            "_first_id",
+            "_group_size",
+            "_labels",
+            "_conflicting",
+            *(f"{f}_csv" for f in OVERLAP_FIELDS),
+        )
         .sort("id")
     )
 
     quarantine = frame.filter(pl.col("quarantine_reason").is_not_null()).select(
         pl.col("id").alias("product_id"),
         pl.col("quarantine_reason").alias("reason"),
-        pl.coalesce(pl.col("image_error"), pl.col("duplicate_of").cast(pl.String)).alias("detail"),
+        pl.coalesce(pl.col("image_error"), pl.col("identical_image_group").cast(pl.String)).alias(
+            "detail"
+        ),
     )
     report = _report(
         frame=frame,

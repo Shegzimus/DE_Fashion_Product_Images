@@ -43,3 +43,11 @@ def test_no_matching_images_is_an_error(tmp_path: Path) -> None:
     batch = _batch(tmp_path / "a.parquet", [(1, (1, 2, 3))])
     with pytest.raises(ValueError, match="No images matched"):
         compute_channel_stats([batch], {99})
+
+
+def test_parallel_workers_give_the_same_statistics(tmp_path: Path) -> None:
+    first = _batch(tmp_path / "a.parquet", [(1, (255, 0, 10)), (2, (0, 40, 255))])
+    second = _batch(tmp_path / "b.parquet", [(3, (90, 90, 90))])
+    serial = compute_channel_stats([first, second], {1, 2, 3})
+    parallel = compute_channel_stats([first, second], {1, 2, 3}, workers=2)
+    assert parallel == serial
