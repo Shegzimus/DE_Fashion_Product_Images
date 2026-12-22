@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     webp_quality: Annotated[int, Field(ge=1, le=100)] = 90
     image_batch_size: Annotated[int, Field(ge=1)] = 1000
     greyscale: bool = False
+    split_seed: int = 42
+    min_class_count: Annotated[int, Field(ge=1)] = 10
+    min_train_count: Annotated[int, Field(ge=1)] = 5
 
     @field_validator("data_dir")
     @classmethod
@@ -55,6 +58,10 @@ class Settings(BaseSettings):
     @property
     def parse_dir(self) -> Path:
         return self.interim_dir / "parse"
+
+    @property
+    def curated_dir(self) -> Path:
+        return self.interim_dir / "curated"
 
     @property
     def image_batches_dir(self) -> Path:
