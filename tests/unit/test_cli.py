@@ -44,3 +44,22 @@ def test_data_dir_defaults_to_the_environment(
     monkeypatch.setenv("FASHION_DATA_DIR", str(settings.data_dir))
     assert main(["verify-raw"]) == 0
     assert "style files" in capsys.readouterr().out
+
+
+def test_images_runs_then_skips_and_honours_limit(
+    settings: Settings,
+    raw_dataset: FixtureInfo,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert raw_dataset
+    monkeypatch.setenv("FASHION_WORKERS", "1")
+    monkeypatch.setenv("FASHION_IMAGE_BATCH_SIZE", "10")
+    monkeypatch.setenv("FASHION_IMAGE_SIZE", "64")
+    argv = ["--data-dir", str(settings.data_dir), "images"]
+    assert main([*argv, "--limit", "20"]) == 0
+    assert "images: 19 processed, 1 errors, 2 batches (0 skipped)" in capsys.readouterr().out
+    assert main([*argv, "--limit", "20"]) == 0
+    assert "2 batches (2 skipped)" in capsys.readouterr().out
+    assert main([*argv, "--force"]) == 0
+    assert "(0 skipped)" in capsys.readouterr().out

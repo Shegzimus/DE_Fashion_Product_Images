@@ -313,6 +313,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "numpy" },
+    { name = "pillow" },
     { name = "polars" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
@@ -327,7 +328,6 @@ kaggle = [
 dev = [
     { name = "hypothesis" },
     { name = "mypy" },
-    { name = "pillow" },
     { name = "pre-commit" },
     { name = "pyright" },
     { name = "pytest" },
@@ -339,6 +339,7 @@ dev = [
 requires-dist = [
     { name = "kaggle", marker = "extra == 'kaggle'", specifier = ">=2.2" },
     { name = "numpy", specifier = ">=2.5" },
+    { name = "pillow", specifier = ">=13" },
     { name = "polars", specifier = ">=2.2" },
     { name = "pydantic", specifier = ">=2.14" },
     { name = "pydantic-settings", specifier = ">=2.16" },
@@ -349,7 +350,6 @@ provides-extras = ["kaggle"]
 dev = [
     { name = "hypothesis", specifier = ">=6.177" },
     { name = "mypy", specifier = ">=2.5" },
-    { name = "pillow", specifier = ">=13" },
     { name = "pre-commit", specifier = ">=4.7" },
     { name = "pyright", specifier = ">=1.1.414" },
     { name = "pytest", specifier = ">=9.2" },

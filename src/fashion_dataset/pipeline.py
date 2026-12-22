@@ -1,16 +1,25 @@
 import shutil
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
+from itertools import count, repeat
 from typing import TYPE_CHECKING
 
 import polars as pl
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from fashion_dataset.images import (
+    discover_images,
+    plan_batches,
+    process_batch,
+    remove_stale_batches,
+)
 from fashion_dataset.parse.images_csv import images_csv_frame, parse_images_csv
 from fashion_dataset.parse.styles_csv import parse_styles_csv, styles_csv_frame
 from fashion_dataset.parse.styles_json import parse_style_files
 
 if TYPE_CHECKING:
     from fashion_dataset.config import Settings
+    from fashion_dataset.images import BatchSummary
     from fashion_dataset.ingest import RawManifest
     from fashion_dataset.parse.models import ParseFailure
 
@@ -105,4 +114,53 @@ def _failures_frame(failures: tuple[ParseFailure, ...]) -> pl.DataFrame:
     return pl.DataFrame(
         [{"source": f.source, "location": f.location, "error": f.error} for f in failures],
         schema=FAILURES_SCHEMA,
+    )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ImagesSummary:
+    batches: int
+    skipped_batches: int
+    processed: int
+    errors: int
+
+
+def run_images(
+    settings: Settings, manifest: RawManifest, *, force: bool = False, limit: int | None = None
+) -> ImagesSummary:
+    """Standardizes every raw image into resumable Parquet batches under ``interim/images``.
+    A batch whose inputs and config are unchanged is skipped."""
+    sources = discover_images(settings.images_dir)[:limit]
+    batches = plan_batches(sources, settings.image_batch_size)
+    out_dir = settings.image_batches_dir
+    if force:
+        shutil.rmtree(out_dir, ignore_errors=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    remove_stale_batches(out_dir, len(batches))
+
+    config = settings.image_config
+    digest = manifest.digest()
+    summaries: list[BatchSummary]
+    if settings.workers == 1:
+        summaries = [
+            process_batch(batch, config, out_dir, index, digest)
+            for index, batch in enumerate(batches)
+        ]
+    else:
+        with ProcessPoolExecutor(max_workers=settings.workers) as pool:
+            summaries = list(
+                pool.map(
+                    process_batch,
+                    batches,
+                    repeat(config),
+                    repeat(out_dir),
+                    count(),
+                    repeat(digest),
+                )
+            )
+    return ImagesSummary(
+        batches=len(summaries),
+        skipped_batches=sum(summary.skipped for summary in summaries),
+        processed=sum(summary.processed for summary in summaries),
+        errors=sum(summary.errors for summary in summaries),
     )

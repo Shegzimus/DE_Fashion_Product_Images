@@ -152,23 +152,31 @@ def style_payload(product: Product) -> dict[str, object]:
     return {"notification": None, "meta": {}, "data": data}
 
 
+def _product_photo(size: tuple[int, int], colour: tuple[int, int, int]) -> Image.Image:
+    """A coloured block on a white background, like a catalogue photo."""
+    width, height = size
+    image = Image.new("RGB", size, (255, 255, 255))
+    image.paste(colour, (width // 4, height // 4, width * 3 // 4, height * 3 // 4))
+    return image
+
+
 def _image_for(product_id: int) -> Image.Image:
     match product_id:
         case _ if product_id in DUPLICATE_IMAGE_IDS:
-            return Image.new("RGB", (360, 480), (30, 120, 200))
+            return _product_photo((360, 480), (30, 120, 200))
         case _ if product_id == NEAR_WHITE_IMAGE_ID:
             return Image.new("RGB", (360, 480), (254, 254, 254))
         case _ if product_id == TINY_IMAGE_ID:
-            return Image.new("RGB", (150, 200), (200, 40, 40))
+            return _product_photo((150, 200), (200, 40, 40))
         case _ if product_id == LARGE_IMAGE_ID:
-            return Image.new("RGB", (900, 1200), (20, 160, 60))
+            return _product_photo((900, 1200), (20, 160, 60))
         case _:
             colour = (
                 (product_id * 37) % 200 + 20,
                 (product_id * 91) % 200 + 20,
                 (product_id * 53) % 200 + 20,
             )
-            return Image.new("RGB", (360, 480), colour)
+            return _product_photo((360, 480), colour)
 
 
 def build_raw_dataset(raw_dir: Path) -> FixtureInfo:

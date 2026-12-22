@@ -6,8 +6,7 @@ from pydantic import BaseModel, ConfigDict
 
 from fashion_dataset.adapters.kaggle import KaggleApiDownloader, KaggleDownloader
 from fashion_dataset.config import KAGGLE_DATASET, Settings
-
-IMAGE_SUFFIXES = frozenset({".jpg", ".jpeg", ".png"})
+from fashion_dataset.images import IMAGE_SUFFIXES
 
 
 class RawDataMissingError(RuntimeError):

@@ -4,6 +4,8 @@ from typing import Annotated
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from fashion_dataset.images import ImageConfig
+
 KAGGLE_DATASET = "paramaggarwal/fashion-product-images-dataset"
 DATASET_DIRNAME = "fashion-dataset"
 
@@ -16,6 +18,10 @@ class Settings(BaseSettings):
     data_dir: Path = Path("data")
     workers: Annotated[int, Field(ge=1)] = 6
     parse_chunk_size: Annotated[int, Field(ge=1)] = 2000
+    image_size: Annotated[int, Field(ge=32, le=2048)] = 384
+    webp_quality: Annotated[int, Field(ge=1, le=100)] = 90
+    image_batch_size: Annotated[int, Field(ge=1)] = 1000
+    greyscale: bool = False
 
     @field_validator("data_dir")
     @classmethod
@@ -49,6 +55,16 @@ class Settings(BaseSettings):
     @property
     def parse_dir(self) -> Path:
         return self.interim_dir / "parse"
+
+    @property
+    def image_batches_dir(self) -> Path:
+        return self.interim_dir / "images"
+
+    @property
+    def image_config(self) -> ImageConfig:
+        return ImageConfig(
+            image_size=self.image_size, webp_quality=self.webp_quality, greyscale=self.greyscale
+        )
 
     @property
     def raw_manifest_path(self) -> Path:

@@ -29,7 +29,13 @@ def _block_network(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
-    return Settings(data_dir=tmp_path / "data", workers=1, parse_chunk_size=15)
+    return Settings(
+        data_dir=tmp_path / "data",
+        workers=1,
+        parse_chunk_size=15,
+        image_batch_size=15,
+        image_size=64,
+    )
 
 
 @pytest.fixture

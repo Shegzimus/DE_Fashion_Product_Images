@@ -11,6 +11,7 @@ license = "Apache-2.0"
 requires-python = ">=3.14"
 dependencies = [
     "numpy>=2.5",
+    "pillow>=13",
     "polars>=2.2",
     "pydantic>=2.14",
     "pydantic-settings>=2.16",
@@ -26,7 +27,6 @@ fashion-ds = "fashion_dataset.cli:main"
 dev = [
     "hypothesis>=6.177",
     "mypy>=2.5",
-    "pillow>=13",
     "pre-commit>=4.7",
     "pyright>=1.1.414",
     "pytest>=9.2",
