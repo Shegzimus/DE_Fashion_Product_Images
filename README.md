@@ -87,10 +87,10 @@ train = pl.read_parquet("data/processed/fashion-product-images-ml/v1.0.0/data/tr
 ```
 
 ```python
-from datasets import Image, load_dataset   # uv sync --extra ml
+from datasets import Image, load_dataset  # uv sync --extra ml
 
 ds = load_dataset("parquet", data_files={"train": "data/train-*.parquet"})["train"]
-ds = ds.cast_column("image", Image())      # local Parquet carries no feature types
+ds = ds.cast_column("image", Image())  # local Parquet carries no feature types
 ```
 
 [examples/load_with_datasets.py](examples/load_with_datasets.py) runs against a built dataset, and [examples/torch_dataloader.py](examples/torch_dataloader.py) shows a PyTorch `DataLoader` with the normalization statistics and `-1` ignore index. PyTorch is not a dependency of this project.
