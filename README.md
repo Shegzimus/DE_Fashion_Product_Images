@@ -1,101 +1,184 @@
-![Architecture](assets/archi.jpg)\
-ETL Data Pipeline with Kaggle, Airflow, Celery, PostgreSQL, Google Cloud Storage, BigQuery and Terraform.
+# Fashion Product Images: an ML-ready dataset pipeline
 
-# Table of Contents
+Turns the [Fashion Product Images](https://www.kaggle.com/datasets/paramaggarwal/fashion-product-images-dataset) data (44,446 Myntra products, 14 GB of photos plus per-product JSON) into a **versioned, validated dataset you can train on**: standardized images, clean labels and text, duplicate-safe train/validation/test splits, label maps, normalization statistics and a dataset card.
 
-- [Table of Contents](#table-of-contents)
-  - [Motivation](#motivation)
-  - [Overview](#overview)
-  - [Architecture](#architecture)
-  - [New Personal Insights](#new-personal-insights)
-  - [Prerequisites](#prerequisites)
-  - [System Configuration](#system-configuration)
+It is a typed Python 3.14 package with a CLI (`fashion-ds`), an Airflow 3 DAG for orchestration, and an optional publish step to Google Cloud. Every stage is idempotent and resumable, and the whole test suite runs offline.
 
-## Motivation
-I wanted to build a pipeline that handles large amounts of images and their metadata seemlessly. I imagined supporting a team of machine learning engineers who would need a pipeline with standardized images to feed a developing model. The focus of this project was to sharpen my image parsing skills with python and writing refactorable code for similar purposes in the future. In future projects I will attempt to document my thought-process timeline in a dev_logs file.
+| | |
+| --- | --- |
+| **Input** | `styles.csv`, `images.csv`, 44,446 `styles/*.json`, 44,441 `images/*.jpg` already on disk (no download needed) |
+| **Output** | `data/processed/fashion-product-images-ml/v1.0.0/`: 43,655 products as zstd Parquet shards (465 MB), 8 label targets, text, prices, flags, metadata tables, manifest with sha256 |
+| **Splits** | 34,918 train / 4,368 validation / 4,369 test, stratified on article type, grouped by image hash so near-duplicates never leak across splits |
+| **Full run** | parse 7 s, images 14 min 38 s (6 workers), curate 26 s, export 4 s |
+| **Checks** | ruff, Pyright strict (the engine behind Pylance), mypy strict, 135 tests at 98% coverage, CI on every PR |
 
-## Overview
-This pipeline is designed to:
-1. [Extract](https://github.com/Shegzimus/DE_Fashion_Product_Images/blob/master/assets/Extract.png) data from Kaggle using its API
-2. [Transform](https://github.com/Shegzimus/DE_Fashion_Product_Images/blob/master/assets/transform.png) the raw data by generating metadata, standardizing images, creating greyscale copies and changing column types
-3. [Upload](https://github.com/Shegzimus/DE_Fashion_Product_Images/blob/master/assets/load.png) the data to GCS using folder oriented and flexible functions, and load the transformed data into BigQuery.
-4. Perform aggregations on the image data and it's metadata.
+## What changed from the original project
 
+The first version (2024) was an Airflow 2 + Celery ETL that never loaded data into BigQuery, read only `styles.csv` (10 of its columns) and produced greyscale JPEGs. The 832 MB of per-product JSON, with prices, brands, descriptions, 198 attribute keys, sizes and image URLs, went unused. This rebuild:
+
+- uses **every source**: CSV, image CSV, all JSON (flattened core fields, HTML-stripped descriptions, top attributes pivoted wide, the rest kept long, sizes, 8 image URLs per product, raw JSON)
+- repairs the **22 product names** the CSV truncates at an unquoted comma (they match the JSON on all 22)
+- finds and quarantines **unusable products** instead of passing them on (see [data quality](docs/data_quality.md))
+- builds **leak-free splits** and the label maps and statistics a training loop needs
+- is **typed, tested and idempotent**, with secrets, Terraform state and a case-sensitive Dockerfile name fixed
+
+## Quickstart
+
+Requires [uv](https://docs.astral.sh/uv/) and the raw dataset in `data/raw/fashion-dataset/` (`styles.csv`, `images.csv`, `styles/`, `images/`).
+
+```bash
+uv sync
+uv run fashion-ds build        # parse -> images -> curate -> export
+uv run fashion-ds validate     # checksums, leakage, label maps, sample images
+```
+
+The raw data is never downloaded unless you ask: add `--allow-download` (and `uv sync --extra kaggle`, with Kaggle credentials) to fetch it when it is missing. Stages can also be run one at a time:
+
+| Command | Does | Output |
+| --- | --- | --- |
+| `fashion-ds verify-raw` | check and fingerprint the raw data | `data/interim/raw_manifest.json` |
+| `fashion-ds parse` | parse CSV, image CSV and all JSON | `data/interim/parse/` |
+| `fashion-ds images [--limit N]` | pad-resize to 384x384 WebP in resumable batches | `data/interim/images/` |
+| `fashion-ds curate` | quality rules, quarantine, splits, labels, statistics | `data/interim/curated/` |
+| `fashion-ds export` | write the versioned dataset directory | `data/processed/...` |
+| `fashion-ds validate [PATH]` | re-read and verify a built dataset | |
+| `fashion-ds publish [--bigquery]` | optional upload to GCS / BigQuery | |
+
+Every stage skips itself when its inputs have not changed; `--force` rebuilds.
 
 ## Architecture
 
-1. **Kaggle API**: Source of the data.
-2. **Apache Airflow & Celery**: Orchestrates the ETL process and manages task distribution.
-3. **PostgreSQL**: Temporary storage and metadata management.
-4. **Google Cloud Storage(GCS)**: Raw data storage.
-5. **Google BigQuery(BQ)**: Data warehousing, analytics and SQL-based data transformation.
+```mermaid
+flowchart LR
+    raw[(data/raw<br/>CSV, JSON, JPEG)] --> verify[verify-raw<br/>fingerprint]
+    verify --> parse[parse<br/>pydantic rows to Parquet]
+    verify --> images[images<br/>pad-resize, WebP, dHash<br/>1,000 per batch]
+    parse --> curate
+    images --> curate[curate<br/>rules, quarantine,<br/>splits, labels, stats]
+    curate --> export[export<br/>shards, metadata,<br/>manifest, card]
+    export --> validate[validate]
+    validate -. optional .-> gcs[(GCS)]
+    gcs -.-> bq[(BigQuery)]
+```
 
-## New Personal Insights
-I was able to learn the following new things as a result of building this pipeline:
-1. Airflow's PythonOperator is flexible enough to [dynamically create tasks](https://github.com/Shegzimus/DE_Fashion_Product_Images/blob/95586fd0742ab4b83cca844da5ba46d2b37babe8/airflow/dags/load_dag.py#L59) based on input configurations. The ability to loop through a list of folder paths and generate individual tasks for each folder upload to GCS was an efficient approach I hadn't considered before.
-2. While working on this pipeline, I found that [breaking down tasks into smaller, more focused functions](https://www.youtube.com/watch?v=rXjf8eiGsSI) really helped me stay on top of the development process. By using function decomposition, I was able to write [cleaner, more manageable code](https://github.com/Shegzimus/DE_Fashion_Product_Images/blob/master/airflow/pipelines/load.py) where each function had a single responsibility. This made debugging, testing, and extending the code much easier, and overall improved how I approached the project.
-3. I recently learned about the use of 
+See [docs/architecture.md](docs/architecture.md) for the stage contracts and the idempotency keys.
+
+## The dataset
+
+```
+fashion-product-images-ml/v1.0.0/
+  data/{train,validation,test}-NNNNN-of-NNNNN.parquet   images + labels + text + numbers + flags
+  metadata/                                             products, quarantine, attributes, image_urls, sizes, raw_json
+  label_maps.json  stats.json  quality_report.{json,md}  manifest.json  README.md (dataset card)
+```
+
+Each shard row holds the image (`{bytes, path}`, the Hugging Face layout), the 8 label columns and their `*_idx`, `name`, a generated `caption`, description and style text, price, discounted price, discount %, year, rating, original size, `dhash`, `group_id` and quality flags. The full column list is in [docs/data_dictionary.md](docs/data_dictionary.md).
+
+**Images** keep their aspect ratio: EXIF orientation is applied, the image is padded with white to a square and re-encoded as WebP at 384 px (configurable; an optional greyscale column is available). Train-split statistics for normalization (pixels in [0, 1]): mean (0.891, 0.878, 0.874), std (0.245, 0.258, 0.262).
+
+**Labels** (`gender`, `master_category`, `sub_category`, `article_type`, `base_colour`, `season`, `usage`, `age_group`) are mapped to indices alphabetically from the **training split only**. Missing, rare (fewer than 5 training examples) and unseen classes get `-1`, which you pass as the loss `ignore_index`. `label_maps.json` also carries class counts and class weights. `article_type` has 119 indexed classes; 53 training items fall in the ignored rare tail.
+
+### Loading it
+
 ```python
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-``` 
-during development, and it was a game changer for managing imports across different files. This line allows me to modify the Python path dynamically, making it easier to call functions from other files without running into import errors. It’s a small addition, but it really streamlined how I structure and reference my code in larger projects.
+import polars as pl
 
-4. One thing I realized while working on this project is the functional difference between [declaring volumes](https://github.com/Shegzimus/DE_Fashion_Product_Images/blob/b3507388b648b905d4eb46bff856d4be296fd684/airflow/docker-compose.yml#L10) in the Docker Compose file and [copying them in the Dockerfile](https://github.com/Shegzimus/DE_Fashion_Product_Images/blob/b3507388b648b905d4eb46bff856d4be296fd684/airflow/DockerFile#L44). By doing this, I can link external files or directories to the container at runtime, which means I can modify data or configurations without having to rebuild the container. This let me save time, especially when I needed to make configuration changes or work with persistent data.
-   
-5. By avoiding [unnecessary packages](https://github.com/Shegzimus/DE_Fashion_Product_Images/blob/b3507388b648b905d4eb46bff856d4be296fd684/airflow/DockerFile#L39) like gosu and vim, I saw that I can keep the container lightweight, reducing its attack surface and improving its overall performance. It reminded me that containers should be as simple as possible, with everything needed for production tasks and not much else.
+train = pl.read_parquet("data/processed/fashion-product-images-ml/v1.0.0/data/train-*.parquet")
+```
 
-## Prerequisites
-1. Google console account with appropriate permissions for GCS and BigQuery
-2. Kaggle API Credentials
-3. Terraform installation
-4. Docker Installation
-5. Python 3.11 or higher
+```python
+from datasets import Image, load_dataset  # uv sync --extra ml
 
-## System Configuration
-1. Clone the repository
-    ```bash
-    git clone https://github.com/Shegzimus/DE_Fashion_Product_Images.git
-    ```
+ds = load_dataset("parquet", data_files={"train": "data/train-*.parquet"})["train"]
+ds = ds.cast_column("image", Image())  # local Parquet carries no feature types
+```
 
-2. Create a virtual environment in your local machine
-    ```bash
-    python3 -m venv venv
-    ```
+[examples/load_with_datasets.py](examples/load_with_datasets.py) runs against a built dataset, and [examples/torch_dataloader.py](examples/torch_dataloader.py) shows a PyTorch `DataLoader` with the normalization statistics and `-1` ignore index. PyTorch is not a dependency of this project.
 
+## Data quality at a glance
 
-3. Activate the virtual environment
-    ```bash
-    source venv/bin/activate
-    ```
+44,446 products parsed, 43,655 kept, 791 quarantined (kept in `metadata/quarantine.parquet` with a reason):
 
-4. Install dependencies
-   ```bash
-   pip install -r airflow/requirements.txt
-   ```
+| Reason | Products |
+| --- | ---: |
+| `duplicate_image` (byte-identical image, lowest id kept) | 772 |
+| `conflicting_duplicate` (identical image, different article type: all members dropped) | 14 |
+| `no_image` (no JPEG on disk) | 5 |
 
-5. Create directories to store your google and kaggle credentials
-   ```bash
-   cd airflow && mkdir -p .google .kaggle
+Seven identical-image pairs carry *different* article types. Keeping either would teach a model a coin flip, so both members of each pair are removed. Rows are also flagged rather than dropped when they are CSV-repaired (22), missing a label (345), zero-priced (4, including a `RTV_LoadTest` row), low-resolution/upscaled (119) or near-blank (2). Details and the rule list: [docs/data_quality.md](docs/data_quality.md).
 
-   ```
+## Split methodology
 
-6. Generate and place your google service account credentials in the .google file the terraform file
+Splits are assigned over **groups**, not rows: products whose images share a 64-bit difference hash are one group (1,132 multi-item groups cover 3,340 products, the largest has 108), so a model never sees a near-copy of a test image in training. A seeded, deterministic greedy assigner places each group in the split furthest below its 80/10/10 target for that group's classes. Article types with fewer than 10 items are pooled for stratification only. The splitter is my own small, fully typed implementation, so it has no scikit-learn dependency and is covered by property tests (deterministic, no group in two splits, ratios within tolerance).
 
-7. Generate and place your kaggle credentials in the .kaggle file
+## Airflow
 
-8. Adjust the DockerFile and docker-compose configuration to reflect these changes
+```bash
+cp airflow/.env.example airflow/.env      # fill in the generated secrets
+docker compose -f airflow/docker-compose.yml up --build
+```
 
-9.  Build the Docker Image
-    ```bash
-    docker build -d --
-    ```
+Airflow 3.4 on Python 3.14 with `LocalExecutor` and Postgres; the UI is at <http://localhost:8081>. The `fashion_ml_dataset` DAG is manual and runs `verify_raw -> parse -> plan_image_batches -> process_image_batch (one mapped task per batch, 6 at a time) -> curate -> export -> validate -> publish`. Params: `allow_download`, `force`, `limit`, `publish`, `bigquery`, all off by default. On the full dataset the DAG finishes in about a minute when batches already exist, because every stage reuses what is up to date. The Docker build is checked in CI; see the PR notes for what has been run locally.
 
-10. Start the Docker containers
-    ```bash
-    docker-compose up -d
-    ```
+## Optional: publish to Google Cloud
 
-11. Launch the Airflow web UI
-    ```bash
-    open http://localhost:8081
-    ```
+Nothing touches the cloud unless you configure and ask for it.
+
+```bash
+cd terraform && cp terraform.tfvars.example terraform.tfvars   # set your project
+terraform init && terraform plan                               # bucket + two BigQuery datasets
+export FASHION_GCS_BUCKET=<bucket> FASHION_GCP_PROJECT=<project>
+uv sync --extra gcp && uv run fashion-ds publish --bigquery
+```
+
+`publish` validates the dataset first, uploads it under `fashion-product-images-ml/v1.0.0/` (manifest last), and loads the metadata tables into BigQuery with replace semantics, using Application Default Credentials.
+
+## Configuration
+
+All settings are environment variables with a `FASHION_` prefix (or `--data-dir` on the CLI).
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `FASHION_DATA_DIR` | `./data` | root of `raw/`, `interim/`, `processed/` |
+| `FASHION_WORKERS` | 6 | processes for parsing and image batches |
+| `FASHION_IMAGE_SIZE` | 384 | square output size in pixels |
+| `FASHION_WEBP_QUALITY` | 90 | WebP quality |
+| `FASHION_IMAGE_BATCH_SIZE` | 1000 | images per resumable batch |
+| `FASHION_GREYSCALE` | false | also store a greyscale image column |
+| `FASHION_SPLIT_SEED` | 42 | seed for split assignment |
+| `FASHION_MIN_CLASS_COUNT` | 10 | classes below this are pooled when stratifying |
+| `FASHION_MIN_TRAIN_COUNT` | 5 | classes below this in train get index `-1` |
+| `FASHION_GCS_BUCKET`, `FASHION_GCP_PROJECT` | unset | enable `publish` |
+| `FASHION_BQ_STAGING_DATASET`, `FASHION_BQ_WAREHOUSE_DATASET` | `de_dataset_staging`, `de_dataset_warehouse` | BigQuery targets |
+
+## Development
+
+```bash
+make sync            # uv sync --all-extras
+make check           # ruff format/check, pyright strict, mypy strict, pytest with coverage
+make airflow-env && make typecheck-airflow && make test-airflow   # the Airflow 3 side
+pre-commit install   # ruff, pyright, secret and large-file checks
+```
+
+- **Types:** Pyright strict (the same engine as Pylance, configured in `pyproject.toml`, so the editor and CI agree) plus mypy strict with the pydantic plugin. There is no `Any` in `src/` and no bare `type: ignore`. Untyped SDKs (Kaggle, Google Cloud) sit behind small `Protocol` adapters in `src/fashion_dataset/adapters/`. Row validation uses pydantic v2; tables are polars.
+- **Style:** ruff with `select = ["ALL"]` and a short, justified ignore list; comments only where the "why" is not obvious.
+- **Tests:** pytest with Hypothesis property tests, fully offline (a socket guard fails any network use). The suite builds a synthetic 40-product dataset that reproduces the real quirks: comma-broken names, `undefined` links, a corrupt image, byte-identical and near-white images, tiny and huge images, rare classes. No licensed images are in the repo. Coverage must stay above 90%.
+- **CI:** lint and type checks, tests, an Airflow job (pyright strict and DAG tests including `dag.test()` end to end), a Docker build, and `terraform fmt`/`validate`.
+
+## Project layout
+
+```
+src/fashion_dataset/   config, ingest, parse/, images, quality, splits, labels, stats, pipeline,
+                       export, validate, card, publish/, adapters/, cli
+airflow/               Dockerfile, docker-compose.yml, dags/fashion_ml_dataset.py
+terraform/             bucket + BigQuery datasets (optional)
+tests/  examples/  docs/
+```
+
+## Limitations and licence
+
+- The dataset's licence is not stated clearly at the source, so this repository does not redistribute the data. Check the [Kaggle page](https://www.kaggle.com/datasets/paramaggarwal/fashion-product-images-dataset) before sharing a built dataset; the generated card says the same. The code is Apache-2.0.
+- Perceptual-hash grouping catches identical and near-identical images, not the same garment photographed twice.
+- `myntra_rating` is 0 for 54% of kept products and several attributes are sparse; see the data dictionary.
+- Labels are the source's own. Seven label conflicts were found and dropped; others may remain.
+- Training is out of scope: the pipeline stops at a dataset ready for a model.

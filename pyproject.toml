@@ -1,0 +1,106 @@
+[build-system]
+requires = ["hatchling>=1.33"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fashion-dataset"
+version = "0.1.0"
+description = "Builds an ML-ready, versioned dataset from the Fashion Product Images (Myntra) data."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.14"
+dependencies = [
+    "numpy>=2.5",
+    "pillow>=13",
+    "polars>=2.2",
+    "pydantic>=2.14",
+    "pydantic-settings>=2.16",
+]
+
+[project.optional-dependencies]
+gcp = ["google-cloud-bigquery>=3.40", "google-cloud-storage>=3.0"]
+kaggle = ["kaggle>=2.2"]
+ml = ["datasets>=4.0"]
+
+[project.scripts]
+fashion-ds = "fashion_dataset.cli:main"
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.177",
+    "mypy>=2.5",
+    "pre-commit>=4.7",
+    "pyright>=1.1.414",
+    "pytest>=9.2",
+    "pytest-cov>=7.1",
+    "ruff>=0.17.8",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fashion_dataset"]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "COM812", # conflicts with the formatter
+    "ISC001", # conflicts with the formatter
+    "D",      # docstrings are written only where the name and types do not already say enough
+    "CPY",    # no copyright headers
+    "EM",     # inline exception messages are clearer than a message variable
+    "TRY003", # same reason
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "PLR2004", "SLF001", "TC001", "TC002", "TC003"]
+"src/fashion_dataset/adapters/**" = ["PLC0415"]
+"src/fashion_dataset/cli.py" = ["T201"]
+"examples/**" = ["INP001"]
+"airflow/dags/**" = ["INP001", "PLC0415", "TC003"]  # TaskFlow reads annotations at runtime
+"tests/airflow/**" = ["PLC0415"]
+
+[tool.ruff.lint.flake8-type-checking]
+runtime-evaluated-base-classes = ["pydantic.BaseModel", "pydantic_settings.BaseSettings"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["fashion_dataset"]
+
+[tool.pyright]
+include = ["src", "tests"]
+exclude = ["tests/airflow", "**/__pycache__"]
+pythonVersion = "3.14"
+typeCheckingMode = "strict"
+venvPath = "."
+venv = ".venv"
+reportMissingTypeStubs = true
+reportUnnecessaryTypeIgnoreComment = true
+reportImplicitOverride = true
+reportUninitializedInstanceVariable = true
+reportPropertyTypeMismatch = true
+reportImportCycles = true
+deprecateTypingAliases = true
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+files = ["src", "tests"]
+exclude = ["tests/airflow"]
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers", "--strict-config", "-ra"]
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+source = ["fashion_dataset"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+skip_covered = true

@@ -26,6 +26,8 @@ crash.log
 __pycache__/
 *.py[cod]
 .venv/
+.venv-airflow/
+.airflow-test/
 venv/
 .python-version.local
 .pytest_cache/

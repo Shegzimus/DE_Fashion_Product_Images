@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars (gitignored) and fill in.
+project = "<your-gcp-project-id>"
+# region        = "europe-west3"
+# force_destroy = false
