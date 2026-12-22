@@ -1,16 +1,47 @@
+# Data (large; reproducible from the Kaggle dataset)
+/data/
+airflow/data/
+airflow/opt/
+airflow/postgres_data/
+
+# Secrets and credentials
+.env
+*.env
+!.env.example
+.google/
+.kaggle/
+*.pem
+*service-account*.json
+fashionimages-*.json
+
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
 venv/
-airflow/.google
-airflow/.kaggle
-terraform/.terraform
-terraform/fashionimages-441305-8e0ac87a473e.json
-airflow/data/input
-airflow/data/output/greyscale
-airflow/data/output/metadata
-airflow/data/output/parquet
-airflow/opt
-airflow/pipelines/lab.py
-airflow/pipelines/sparktest.py
-airflow/pipelines/__pycache__
-airflow/dags/__pycache__
+.python-version.local
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Airflow runtime
 airflow/logs/
-airflow/utils/__pycache__
+
+# Local scratch
+scratch/
+.claude/
+graphify-out/
