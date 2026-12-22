@@ -3,47 +3,48 @@ locals {
 }
 
 variable "project" {
-  description = "Your GCP Project ID"
-  default = "fashionimages-441305"
-  type = string
+  description = "GCP project ID. Set it in terraform.tfvars (see terraform.tfvars.example)."
+  type        = string
 }
 
 variable "region" {
-  description = "Region for GCP resources. Choose as per your location: https://cloud.google.com/about/locations"
-  default = "europe-west3"
-  type = string
+  description = "Region for the bucket and BigQuery datasets: https://cloud.google.com/about/locations"
+  type        = string
+  default     = "europe-west3"
 }
 
 variable "credentials" {
-  description = "Path to the credential json file"
-  default = "fashionimages-441305-8e0ac87a473e.json"
-  type = string
+  description = "Optional path to a service-account key file. Leave null to use Application Default Credentials."
+  type        = string
+  default     = null
 }
 
 variable "storage_class" {
-  description = "Storage class type for your bucket. Check official docs for more info."
-  default = "STANDARD"
+  description = "Storage class of the bucket."
+  type        = string
+  default     = "STANDARD"
 }
 
+variable "force_destroy" {
+  description = "Allow `terraform destroy` to delete a bucket that still holds objects."
+  type        = bool
+  default     = false
+}
 
+variable "noncurrent_version_days" {
+  description = "Days after which superseded object versions are deleted."
+  type        = number
+  default     = 30
+}
 
 variable "bq_dataset_staging" {
-  description = "BigQuery Dataset that serves as staging layer where data tables are injested into"
-  type = string
-  default = "de_dataset_staging"
+  description = "BigQuery dataset for parsed source tables."
+  type        = string
+  default     = "de_dataset_staging"
 }
 
 variable "bq_dataset_warehouse" {
-  description = "BigQuery Dataset that serves as final layer where aggregates are injested into"
-  type = string
-  default = "de_dataset_warehouse"
-}
-
- # Output section to expose variable names to DAGs via the Airflow environment
-output "BQ_DATASET_STAGING" {
-  value = var.bq_dataset_staging
-}
-
-output "BQ_DATASET_WAREHOUSE" {
-  value = var.bq_dataset_warehouse
+  description = "BigQuery dataset for curated tables."
+  type        = string
+  default     = "de_dataset_warehouse"
 }

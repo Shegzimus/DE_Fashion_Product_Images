@@ -29,7 +29,13 @@ def test_the_dag_is_manual_with_safe_defaults() -> None:
     assert dag.schedule is None
     assert dag.catchup is False
     defaults = {name: param.value for name, param in dag.params.items()}
-    assert defaults == {"allow_download": False, "force": False, "limit": None}
+    assert defaults == {
+        "allow_download": False,
+        "force": False,
+        "limit": None,
+        "publish": False,
+        "bigquery": False,
+    }
 
 
 def test_stages_run_in_order() -> None:
@@ -41,6 +47,7 @@ def test_stages_run_in_order() -> None:
         "curate",
         "export",
         "validate",
+        "publish",
     ]
     assert {task.task_id for task in dag.tasks} == set(order)
     for upstream, downstream in pairwise(order):
@@ -76,3 +83,7 @@ def test_the_whole_dag_builds_the_dataset_from_fixture_data(
     run = dag.test()  # pyright: ignore[reportUnknownMemberType]
     assert run.state == "success"
     assert validate_dataset(dataset_dir(settings)).ok
+
+
+def test_publishing_is_off_by_default_so_a_run_never_touches_the_cloud() -> None:
+    assert dag.params["publish"] is False

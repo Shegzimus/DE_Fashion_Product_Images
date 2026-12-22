@@ -3,6 +3,8 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from fashion_dataset.adapters.bigquery import GoogleBigQuery
+from fashion_dataset.adapters.gcs import GoogleCloudStorage
 from fashion_dataset.config import Settings
 from fashion_dataset.export import dataset_dir, run_export
 from fashion_dataset.ingest import RawDataMissingError, RawManifest, verify_raw
@@ -13,6 +15,8 @@ from fashion_dataset.pipeline import (
     run_images,
     run_parse,
 )
+from fashion_dataset.publish.gcs import InvalidDatasetError
+from fashion_dataset.publish.run import PublishConfigError, check_publish_config, run_publish
 from fashion_dataset.validate import validate_dataset
 
 if TYPE_CHECKING:
@@ -55,6 +59,13 @@ def build_parser() -> argparse.ArgumentParser:
     build.add_argument("--limit", type=int, help="Only process the first N images by id")
     build.add_argument("--allow-download", action="store_true")
 
+    publish = commands.add_parser(
+        "publish", help="Upload the built dataset to Cloud Storage (and optionally BigQuery)"
+    )
+    publish.add_argument(
+        "--bigquery", action="store_true", help="Also load the metadata tables into BigQuery"
+    )
+
     validate = commands.add_parser("validate", help="Check a built dataset against its manifest")
     validate.add_argument("path", type=Path, nargs="?", help="Dataset directory (default: latest)")
     return parser
@@ -65,6 +76,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     settings = Settings(data_dir=args.data_dir) if args.data_dir else Settings()
     if args.command == "validate":
         return _validate(settings, args.path)
+    if args.command == "publish":
+        return _publish(settings, bigquery=args.bigquery)
     try:
         manifest = verify_raw(settings, allow_download=args.allow_download)
     except RawDataMissingError as error:
@@ -144,3 +157,20 @@ def _validate(settings: Settings, path: Path | None) -> int:
     for problem in result.problems:
         _error(problem)
     return 1
+
+
+def _publish(settings: Settings, *, bigquery: bool) -> int:
+    try:
+        check_publish_config(settings, bigquery=bigquery)
+        store = GoogleCloudStorage(settings.gcp_project)
+        warehouse = GoogleBigQuery(settings.gcp_project, settings.bq_location) if bigquery else None
+        summary = run_publish(settings, store, warehouse)
+    except (PublishConfigError, InvalidDatasetError, ModuleNotFoundError) as error:
+        _error(str(error))
+        return 1
+    _write(
+        f"published {summary.files} files ({summary.bytes / 1e6:.0f} MB) to {summary.destination}"
+    )
+    for table, rows in summary.tables.items():
+        _write(f"bigquery {table}: {rows} rows")
+    return 0

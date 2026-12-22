@@ -50,3 +50,15 @@ jobs:
       - run: docker build -f airflow/Dockerfile -t fashion-ml-airflow:ci .
       - run: docker run --rm --entrypoint python fashion-ml-airflow:ci -c "import airflow, fashion_dataset"
       - run: docker run --rm --entrypoint fashion-ds fashion-ml-airflow:ci --help
+
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+      - run: terraform fmt -check
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate

@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     split_seed: int = 42
     min_class_count: Annotated[int, Field(ge=1)] = 10
     min_train_count: Annotated[int, Field(ge=1)] = 5
+    gcp_project: str | None = None
+    gcs_bucket: str | None = None
+    bq_staging_dataset: str = "de_dataset_staging"
+    bq_warehouse_dataset: str = "de_dataset_warehouse"
+    bq_location: str | None = None
 
     @field_validator("data_dir")
     @classmethod

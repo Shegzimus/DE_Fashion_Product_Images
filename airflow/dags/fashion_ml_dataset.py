@@ -1,7 +1,7 @@
 """Builds the ML-ready Fashion Product Images dataset from the raw files already on disk.
 
 verify_raw -> parse -> plan batches -> standardize each image batch (one mapped task per batch)
--> curate (quality rules, quarantine, splits, labels) -> export -> validate.
+-> curate (quality rules, quarantine, splits, labels) -> export -> validate -> publish (optional).
 Every stage is idempotent, so a rerun skips whatever is up to date. Raw data is only downloaded
 when the ``allow_download`` param is set.
 """
@@ -26,6 +26,8 @@ class RunParams(BaseModel):
     allow_download: bool = False
     force: bool = False
     limit: int | None = None
+    publish: bool = False
+    bigquery: bool = False
 
 
 def run_params(params: Mapping[str, object] | None) -> RunParams:
@@ -46,6 +48,16 @@ with DAG(
                 description="Fetch from Kaggle if raw data is missing",
             ),
             "force": Param(default=False, type="boolean", description="Rebuild every stage"),
+            "publish": Param(
+                default=False,
+                type="boolean",
+                description="Upload the dataset to Cloud Storage (needs FASHION_GCS_BUCKET)",
+            ),
+            "bigquery": Param(
+                default=False,
+                type="boolean",
+                description="With publish, also load metadata tables into BigQuery",
+            ),
             "limit": Param(
                 default=None,
                 type=["null", "integer"],
@@ -120,6 +132,23 @@ with DAG(
             raise ValueError("; ".join(result.problems))
         return result.rows
 
+    @task
+    def publish(params: Mapping[str, object] | None = None) -> int:
+        from fashion_dataset.adapters.bigquery import GoogleBigQuery
+        from fashion_dataset.adapters.gcs import GoogleCloudStorage
+        from fashion_dataset.config import Settings
+        from fashion_dataset.publish.run import check_publish_config, run_publish
+
+        options = run_params(params)
+        if not options.publish:
+            return 0
+        settings = Settings()
+        check_publish_config(settings, bigquery=options.bigquery)
+        warehouse = (
+            GoogleBigQuery(settings.gcp_project, settings.bq_location) if options.bigquery else None
+        )
+        return run_publish(settings, GoogleCloudStorage(settings.gcp_project), warehouse).files
+
     batches = plan_image_batches()
     chain(
         verify_raw(),
@@ -129,4 +158,5 @@ with DAG(
         curate(),
         export(),
         validate(),
+        publish(),
     )
