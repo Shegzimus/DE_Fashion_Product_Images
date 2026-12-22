@@ -5,7 +5,13 @@ from typing import TYPE_CHECKING
 
 from fashion_dataset.config import Settings
 from fashion_dataset.ingest import RawDataMissingError, verify_raw
-from fashion_dataset.pipeline import run_images, run_parse
+from fashion_dataset.pipeline import (
+    QualityGateError,
+    StageInputMissingError,
+    run_curate,
+    run_images,
+    run_parse,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -31,6 +37,12 @@ def build_parser() -> argparse.ArgumentParser:
     images.add_argument("--force", action="store_true", help="Rebuild every batch")
     images.add_argument("--limit", type=int, help="Only process the first N images by id")
     images.add_argument("--allow-download", action="store_true")
+
+    curate = commands.add_parser(
+        "curate", help="Quarantine unusable products, assign splits, build labels and statistics"
+    )
+    curate.add_argument("--force", action="store_true", help="Re-run even if up to date")
+    curate.add_argument("--allow-download", action="store_true")
     return parser
 
 
@@ -58,5 +70,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         sys.stdout.write(
             f"images: {result.processed} processed, {result.errors} errors, "
             f"{result.batches} batches ({result.skipped_batches} skipped)\n"
+        )
+    if args.command == "curate":
+        try:
+            curated = run_curate(settings, force=args.force)
+        except (StageInputMissingError, QualityGateError) as error:
+            sys.stderr.write(f"error: {error}\n")
+            return 1
+        state = "skipped (up to date)" if curated.skipped else "done"
+        sys.stdout.write(
+            f"curate {state}: {curated.products} products, {curated.kept} kept, "
+            f"{curated.quarantined} quarantined; "
+            f"train/validation/test = {curated.train}/{curated.validation}/{curated.test}\n"
         )
     return 0
